@@ -67,3 +67,11 @@ The idea is [@meshtimes](https://www.instagram.com/meshtimes/)'s. The build foll
 [sofia-kirilov/digital_hairclip](https://github.com/sofia-kirilov/digital_hairclip) and
 [Schematik's guide](https://www.schematik.io/blog/digital-hair-clip). The code here is new, because
 the first repo doesn't include its firmware.
+
+## Continuing with an AI agent
+
+`AGENTS.md` has the current state, what's untested and what to do next. Claude Code loads it by itself.
+For any agent, you can paste this:
+
+> Read AGENTS.md and README.md, then help me finish this hair clip. Start by working out which ESP32
+> board I have, get the firmware running on it, and go through the hardware checklist with me.
