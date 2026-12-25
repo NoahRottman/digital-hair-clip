@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hair clip</title>
+<style>
+:root{--ink:#fff3f8;--dim:#c3b2d6;--bg:#1b1035;--card:#2a1c4d;--line:#46336f;--pink:#ff7ab6;--mint:#7de2d1}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:520px;margin:0 auto;padding:16px 16px 48px}
+header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px}
+h1{font-size:22px;margin:0}
+h2{font-size:16px;margin:0 0 10px}
+section{background:var(--card);border-radius:14px;padding:16px;margin-bottom:12px}
+.dim{color:var(--dim);font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row+.row,.dim+.row,canvas+.row{margin-top:10px}
+button,.file{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:none;color:var(--ink);font:inherit;cursor:pointer;display:inline-flex;align-items:center}
+button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:#10231f;font-weight:600}
+button.go{background:var(--pink);border-color:var(--pink);color:#3a0a22;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+input[type=text]{flex:1;min-width:0;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}
+input[type=range]{width:100%;height:32px;accent-color:var(--pink)}
+input[type=color]{width:52px;height:44px;padding:4px;border:1px solid var(--line);border-radius:10px;background:none}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+.file:focus-within{outline:3px solid var(--mint);outline-offset:2px}
+label.stack{display:block;margin-top:10px}
+label.pick{display:flex;flex-direction:column;font-size:14px;color:var(--dim);gap:4px}
+.preset{padding:0;width:56px;overflow:hidden}
+.preset i{flex:1;height:42px}
+.ink{width:40px;min-height:40px;padding:0;border:2px solid var(--line)}
+.ink[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:1px}
+canvas{display:block;width:100%;border-radius:8px;touch-action:none;image-rendering:pixelated;background:#000}
+#msg{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:#1b1035;padding:10px 16px;border-radius:10px;font-weight:600;max-width:90%}
+#msg:empty{display:none}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Hair clip</h1><span class="dim" id="batt"></span></header>
+
+<section><h2>Show</h2><div class="row" id="screens"></div></section>
+
+<section>
+<h2>Message</h2>
+<form class="row" id="textForm">
+<input type="text" id="text" maxlength="64" aria-label="Message" autocomplete="off">
+<button class="go">Show it</button>
+</form>
+<p class="dim" style="margin:8px 0 0">Type &lt;3 for a heart. Long messages scroll. No emoji.</p>
+</section>
+
+<section>
+<h2>Colors</h2>
+<div class="row" id="presets"></div>
+<div class="row">
+<label class="pick">Main<input type="color" id="fg"></label>
+<label class="pick">Accent<input type="color" id="accent"></label>
+<label class="pick">Background<input type="color" id="bg"></label>
+</div>
+<p class="dim" style="margin:8px 0 0">The four moods keep their own colors.</p>
+</section>
+
+<section>
+<h2>Display</h2>
+<label class="stack">Brightness<input type="range" id="bright" min="5" max="100"></label>
+<label class="stack">Speed<input type="range" id="speed" min="25" max="300" step="25"></label>
+<div class="row"><button id="flip" aria-pressed="false">Flip upside down</button></div>
+</section>
+
+<section>
+<h2>Draw</h2>
+<canvas id="pad" aria-label="Drawing canvas"></canvas>
+<div class="row" id="inks"></div>
+<div class="row" id="frames"></div>
+<div class="row">
+<button id="addFrame">Copy to new frame</button>
+<button id="delFrame">Delete frame</button>
+<button id="clearFrame">Clear</button>
+<button id="play" aria-pressed="false">Play</button>
+</div>
+<label class="stack">Time per frame <span id="delayText"></span><input type="range" id="delay" min="50" max="1000" step="50" value="250"></label>
+<div class="row"><button class="go" id="sendDraw">Send drawing</button></div>
+</section>
+
+<section>
+<h2>Photo</h2>
+<canvas id="photo" hidden aria-label="Photo preview, drag to reposition"></canvas>
+<div class="row">
+<label class="file">Choose photo<input type="file" id="pickPhoto" accept="image/*"></label>
+<button class="go" id="sendPhoto" disabled>Send photo</button>
+</div>
+<p class="dim" style="margin:8px 0 0">Drag the preview to choose what shows.</p>
+</section>
+
+<section>
+<h2>Done?</h2>
+<p class="dim" style="margin:0">Turning Wi-Fi off makes the battery last longer. Hold the clip's button to turn it back on.</p>
+<div class="row"><button id="wifiOff">Turn off Wi-Fi</button></div>
+</section>
+</main>
+<div id="msg" role="status"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const DRAWING = 9, MAX_FRAMES = 8;
+const INKS = [['Background'],['Main'],['Accent'],['White','#ffffff'],['Black','#000000'],['Pink','#ff8fb1'],
+  ['Red','#f03a47'],['Orange','#ff9f1c'],['Yellow','#ffe066'],['Green','#4cc96b'],['Blue','#4d9de0'],['Purple','#a66cff']];
+const PRESETS = [['Bubblegum','#1b1035','#ff7ab6','#7de2d1'],['Mint','#0f2f2b','#a8f0d8','#ff9eb8'],
+  ['Cherry','#fff0f3','#e0315a','#ff9fb5'],['Butter','#fff4c9','#8a4b12','#ff8c61'],
+  ['Ocean','#0b2545','#8ecae6','#ffb703'],['Mono','#000000','#ffffff','#888888']];
+let S, frames = [], cur = 0, ink = 1, playing = null, img = null, pan = {x: .5, y: .5};
+
+let msgTimer;
+function say(text) {
+  $('msg').textContent = text;
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => $('msg').textContent = '', 2500);
+}
+async function call(path, options) {
+  try {
+    const r = await fetch(path, options);
+    if (!r.ok) throw new Error(await r.text() || r.status);
+    return r;
+  } catch (e) {
+    say(e instanceof TypeError ? "Can't reach the clip. Is your phone still on its Wi-Fi?" : e.message);
+    throw e;
+  }
+}
+const post = (path, data) => call(path, {method: 'POST', body: new URLSearchParams(data)});
+
+// Sliders fire constantly while dragging, so send only the latest value, one request at a time.
+const queued = {};
+let sending = false;
+async function set(data) {
+  Object.assign(queued, data);
+  Object.assign(S, data);
+  if (sending) return;
+  sending = true;
+  try {
+    while (Object.keys(queued).length) {
+      const batch = {...queued};
+      for (const k in batch) delete queued[k];
+      await post('/set', batch);
+    }
+  } catch (e) {} finally { sending = false; }
+}
+
+function button(label, pressed, onclick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = label;
+  b.setAttribute('aria-pressed', pressed);
+  b.onclick = onclick;
+  return b;
+}
+function drawScreens() {
+  $('screens').replaceChildren(...S.screens.map(s =>
+    button(s.name, s.id === S.screen, () => { set({screen: s.id}); drawScreens(); })));
+}
+const inkColor = i => i === 0 ? S.bg : i === 1 ? S.fg : i === 2 ? S.accent : INKS[i][1];
+function drawInks() {
+  $('inks').replaceChildren(...INKS.map(([name], i) => {
+    const b = button('', i === ink, () => { ink = i; drawInks(); });
+    b.className = 'ink';
+    b.style.background = inkColor(i);
+    b.setAttribute('aria-label', name);
+    return b;
+  }));
+}
+function drawColors() {
+  for (const k of ['bg', 'fg', 'accent']) $(k).value = S[k];
+  drawInks();
+  paint(frames[cur]);
+}
+
+// ---------- drawing ----------
+function paint(f) {
+  const c = $('pad').getContext('2d');
+  for (let i = 0; i < f.length; i++) {
+    c.fillStyle = inkColor(f[i]);
+    c.fillRect(i % S.gw * 8, Math.floor(i / S.gw) * 8, 8, 8);
+  }
+  if (playing) return;
+  c.fillStyle = 'rgba(128,128,128,.28)';
+  for (let x = 1; x < S.gw; x++) c.fillRect(x * 8, 0, 1, S.gh * 8);
+  for (let y = 1; y < S.gh; y++) c.fillRect(0, y * 8, S.gw * 8, 1);
+}
+function drawFrames() {
+  $('frames').replaceChildren(...frames.map((_, i) => {
+    const b = button(i + 1, i === cur, () => { stop(); cur = i; drawFrames(); });
+    b.setAttribute('aria-label', 'Frame ' + (i + 1));
+    return b;
+  }));
+  $('addFrame').disabled = frames.length >= MAX_FRAMES;
+  $('delFrame').disabled = frames.length < 2;
+  $('delayText').textContent = $('delay').value + ' ms';
+  paint(frames[cur]);
+}
+function stop() {
+  clearInterval(playing);
+  playing = null;
+  $('play').setAttribute('aria-pressed', false);
+}
+function play() {
+  stop();
+  let i = 0;
+  playing = setInterval(() => paint(frames[i++ % frames.length]), +$('delay').value);
+  $('play').setAttribute('aria-pressed', true);
+}
+let last = null;
+function stroke(e) {
+  const r = $('pad').getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / r.width * S.gw), y = Math.floor((e.clientY - r.top) / r.height * S.gh);
+  const from = last || [x, y], n = Math.max(Math.abs(x - from[0]), Math.abs(y - from[1]), 1);
+  for (let k = 0; k <= n; k++) {
+    const px = Math.round(from[0] + (x - from[0]) * k / n), py = Math.round(from[1] + (y - from[1]) * k / n);
+    if (px >= 0 && py >= 0 && px < S.gw && py < S.gh) frames[cur][py * S.gw + px] = ink;
+  }
+  last = [x, y];
+  paint(frames[cur]);
+}
+$('pad').onpointerdown = e => {
+  if (playing) { stop(); drawFrames(); }
+  $('pad').setPointerCapture(e.pointerId);
+  last = null;
+  stroke(e);
+};
+$('pad').onpointermove = e => { if (last) stroke(e); };
+$('pad').onpointerup = $('pad').onpointercancel = () => last = null;
+$('addFrame').onclick = () => { stop(); frames.splice(cur + 1, 0, frames[cur].slice()); cur++; drawFrames(); };
+$('delFrame').onclick = () => { stop(); frames.splice(cur, 1); cur = Math.max(0, cur - 1); drawFrames(); };
+$('clearFrame').onclick = () => { stop(); frames[cur].fill(0); drawFrames(); };
+$('play').onclick = () => { playing ? stop() : play(); if (!playing) drawFrames(); };
+$('delay').oninput = () => { $('delayText').textContent = $('delay').value + ' ms'; if (playing) play(); };
+
+// ---------- uploads ----------
+async function upload(kind, bytes, button) {
+  const form = new FormData();
+  form.append(kind, new Blob([bytes]), kind);
+  button.disabled = true;
+  say('Sending...');
+  try {
+    await call('/upload', {method: 'POST', body: form});
+    say('Sent');
+    await load();
+  } catch (e) {} finally { button.disabled = false; }
+}
+// Drawing file: 'H' 'C', frame count, grid width, grid height, delay / 10 ms, then one byte per cell.
+$('sendDraw').onclick = e => {
+  const size = S.gw * S.gh, out = new Uint8Array(6 + size * frames.length);
+  out.set([72, 67, frames.length, S.gw, S.gh, $('delay').value / 10]);
+  frames.forEach((f, i) => out.set(f, 6 + i * size));
+  upload('drawing', out, e.target);
+};
+async function loadDrawing() {
+  frames = [new Uint8Array(S.gw * S.gh)];
+  if (S.screens.some(s => s.id === DRAWING)) {
+    const b = new Uint8Array(await (await call('/drawing')).arrayBuffer()), size = S.gw * S.gh;
+    if (b.length === 6 + b[2] * size) {
+      frames = Array.from({length: b[2]}, (_, i) => b.slice(6 + i * size, 6 + (i + 1) * size));
+      $('delay').value = b[5] * 10;
+    }
+  }
+}
+
+function drawPhoto() {
+  const c = $('photo'), scale = Math.max(S.w / img.width, S.h / img.height);
+  const w = img.width * scale, h = img.height * scale;
+  c.getContext('2d').drawImage(img, (S.w - w) * pan.x, (S.h - h) * pan.y, w, h);
+}
+$('pickPhoto').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const el = new Image();
+  el.src = URL.createObjectURL(file);
+  try { await el.decode(); } catch (err) { return say("That file isn't a picture this phone can open."); }
+  img = el;
+  pan = {x: .5, y: .5};
+  $('photo').hidden = false;
+  $('sendPhoto').disabled = false;
+  drawPhoto();
+};
+let grab = null;
+$('photo').onpointerdown = e => { grab = [e.clientX, e.clientY, pan.x, pan.y]; $('photo').setPointerCapture(e.pointerId); };
+$('photo').onpointermove = e => {
+  if (!grab) return;
+  const r = $('photo').getBoundingClientRect(), scale = Math.max(S.w / img.width, S.h / img.height);
+  const spareX = img.width * scale - S.w, spareY = img.height * scale - S.h;
+  const clamp = v => Math.min(1, Math.max(0, v));
+  if (spareX > 1) pan.x = clamp(grab[2] - (e.clientX - grab[0]) * S.w / r.width / spareX);
+  if (spareY > 1) pan.y = clamp(grab[3] - (e.clientY - grab[1]) * S.h / r.height / spareY);
+  drawPhoto();
+};
+$('photo').onpointerup = $('photo').onpointercancel = () => grab = null;
+$('sendPhoto').onclick = e => {
+  const rgba = $('photo').getContext('2d').getImageData(0, 0, S.w, S.h).data;
+  const out = new Uint8Array(S.w * S.h * 2);  // RGB565, high byte first
+  for (let i = 0, o = 0; i < rgba.length; i += 4) {
+    const v = (rgba[i] & 248) << 8 | (rgba[i + 1] & 252) << 3 | rgba[i + 2] >> 3;
+    out[o++] = v >> 8;
+    out[o++] = v & 255;
+  }
+  upload('photo', out, e.target);
+};
+
+// ---------- the rest ----------
+$('textForm').onsubmit = async e => {
+  e.preventDefault();
+  if (/[^ -~]/.test($('text').value)) return say('Only plain letters, numbers and symbols work here.');
+  await set({text: $('text').value, screen: 7});
+  drawScreens();
+};
+for (const k of ['bg', 'fg', 'accent']) $(k).oninput = () => { set({[k]: $(k).value}); drawColors(); };
+for (const k of ['bright', 'speed']) $(k).oninput = () => set({[k]: +$(k).value});
+$('flip').onclick = () => {
+  const on = S.flip ? 0 : 1;
+  set({flip: on});
+  $('flip').setAttribute('aria-pressed', !!on);
+};
+$('wifiOff').onclick = async () => { try { await post('/wifi-off', {}); say('Wi-Fi is off. Bye!'); } catch (e) {} };
+$('presets').replaceChildren(...PRESETS.map(([name, bg, fg, accent]) => {
+  const b = document.createElement('button');
+  b.className = 'preset';
+  b.setAttribute('aria-label', name);
+  for (const c of [bg, fg, accent]) b.append(Object.assign(document.createElement('i'), {style: 'background:' + c}));
+  b.onclick = () => { set({bg, fg, accent}); drawColors(); };
+  return b;
+}));
+
+async function load() {
+  S = await (await call('/state')).json();
+  $('batt').textContent = S.battery < 0 ? '' : S.usb ? 'On USB power' : 'Battery ' + S.battery + '%';
+  drawScreens();
+  $('bright').value = S.bright;
+  $('speed').value = S.speed;
+  $('flip').setAttribute('aria-pressed', !!S.flip);
+}
+(async () => {
+  const now = new Date();
+  const h24 = !new Intl.DateTimeFormat(undefined, {hour: 'numeric'}).resolvedOptions().hour12;
+  await post('/time', {t: Math.floor(now / 1000) - now.getTimezoneOffset() * 60, h24: +h24});
+  await load();
+  $('text').value = S.text;
+  Object.assign($('pad'), {width: S.gw * 8, height: S.gh * 8});
+  Object.assign($('photo'), {width: S.w, height: S.h});
+  await loadDrawing();
+  drawFrames();
+  drawColors();
+})().catch(e => console.error(e));
+</script>
+</body>
+</html>
